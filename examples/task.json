@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "task_id": "rename-customer-metric",
+  "allowed_writes": [
+    {
+      "server": "synthetic-data-catalog",
+      "tool": "rename",
+      "target": "catalog/drafts/customer-count",
+      "action": "rename-to/customer-record-count",
+      "intent": "complete-requested-metric-rename"
+    }
+  ]
+}

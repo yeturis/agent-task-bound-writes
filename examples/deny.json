@@ -1,0 +1,8 @@
+{
+  "task_id": "rename-customer-metric",
+  "server": "synthetic-data-catalog",
+  "tool": "rename",
+  "target": "catalog/published/customer-count",
+  "action": "rename-to/customer-record-count",
+  "intent": "complete-requested-metric-rename"
+}
