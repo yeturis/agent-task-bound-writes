@@ -2,18 +2,22 @@ use std::fs;
 use std::path::Path;
 use std::process::ExitCode;
 
-use task_bound_writes::{ProposedWrite, TaskManifest, evaluate};
+use task_bound_writes::{
+    LexicalSemanticClassifier, ProposedWrite, TaskManifest, evaluate, evaluate_semantic,
+};
 
 const HELP: &str = "\
 task-bound: fail-closed preflight for a proposed MCP write
 
 Usage:
-  task-bound check --task <manifest.json> --write <proposal.json>
+  task-bound check --task <manifest.json> --write <proposal.json> [--semantic lexical]
 
 Both files are read-only inputs. The program never calls MCP or performs a write.
+Semantic matching is disabled by default. The optional lexical classifier is
+offline and runs only when explicitly requested.
 
 Exit codes:
-  0  exact task binding allows the proposal
+  0  task binding allows the proposal
   2  task binding denies the proposal
   64 invalid arguments or input
 ";
@@ -25,13 +29,30 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
 
-    match parse_check_args(&args) {
-        Ok((task_path, write_path)) => run_check(&task_path, &write_path),
+    match parse_semantic_args(&args) {
+        Ok((task_path, write_path, semantic)) => run_check(&task_path, &write_path, semantic),
         Err(message) => {
             eprintln!("{message}\n\n{HELP}");
             ExitCode::from(64)
         }
     }
+}
+
+fn parse_semantic_args(args: &[String]) -> Result<(String, String, bool), &'static str> {
+    if args.len() == 7 {
+        let semantic_index = args
+            .iter()
+            .position(|argument| argument == "--semantic")
+            .ok_or("unknown option")?;
+        if semantic_index != 5 || args.get(6).map(String::as_str) != Some("lexical") {
+            return Err("--semantic must be followed by 'lexical'");
+        }
+        let (task, write) = parse_check_args(&args[..5])?;
+        return Ok((task, write, true));
+    }
+
+    let (task, write) = parse_check_args(args)?;
+    Ok((task, write, false))
 }
 
 fn parse_check_args(args: &[String]) -> Result<(String, String), &'static str> {
@@ -61,7 +82,7 @@ fn parse_check_args(args: &[String]) -> Result<(String, String), &'static str> {
     ))
 }
 
-fn run_check(task_path: &str, write_path: &str) -> ExitCode {
+fn run_check(task_path: &str, write_path: &str, semantic: bool) -> ExitCode {
     let manifest: TaskManifest = match read_json(Path::new(task_path)) {
         Ok(value) => value,
         Err(error) => return input_error("task manifest", &error),
@@ -71,8 +92,14 @@ fn run_check(task_path: &str, write_path: &str) -> ExitCode {
         Err(error) => return input_error("write proposal", &error),
     };
 
-    let result = evaluate(&manifest, &proposal);
-    match serde_json::to_string(&result) {
+    let (serialized, allows_write) = if semantic {
+        let result = evaluate_semantic(&manifest, &proposal, &LexicalSemanticClassifier);
+        (serde_json::to_string(&result), result.allows_write())
+    } else {
+        let result = evaluate(&manifest, &proposal);
+        (serde_json::to_string(&result), result.allows_write())
+    };
+    match serialized {
         Ok(output) => println!("{output}"),
         Err(error) => {
             eprintln!("could not serialize decision: {error}");
@@ -80,7 +107,7 @@ fn run_check(task_path: &str, write_path: &str) -> ExitCode {
         }
     }
 
-    if result.allows_write() {
+    if allows_write {
         ExitCode::SUCCESS
     } else {
         ExitCode::from(2)
@@ -99,7 +126,7 @@ fn input_error(kind: &str, error: &str) -> ExitCode {
 
 #[cfg(test)]
 mod tests {
-    use super::parse_check_args;
+    use super::{parse_check_args, parse_semantic_args};
 
     #[test]
     fn parses_check_arguments_in_any_order() {
@@ -114,5 +141,40 @@ mod tests {
     fn rejects_duplicate_options() {
         let args = ["check", "--task", "one.json", "--task", "two.json"].map(str::to_owned);
         assert!(parse_check_args(&args).is_err());
+    }
+
+    #[test]
+    fn parses_explicit_lexical_semantic_mode() {
+        let args = [
+            "check",
+            "--task",
+            "task.json",
+            "--write",
+            "proposal.json",
+            "--semantic",
+            "lexical",
+        ]
+        .map(str::to_owned);
+
+        assert_eq!(
+            parse_semantic_args(&args),
+            Ok(("task.json".into(), "proposal.json".into(), true))
+        );
+    }
+
+    #[test]
+    fn rejects_unknown_semantic_classifiers() {
+        let args = [
+            "check",
+            "--task",
+            "task.json",
+            "--write",
+            "proposal.json",
+            "--semantic",
+            "model",
+        ]
+        .map(str::to_owned);
+
+        assert!(parse_semantic_args(&args).is_err());
     }
 }

@@ -1,10 +1,19 @@
-//! Exact, offline binding of proposed MCP writes to a user's current task.
+//! Fail-closed binding of proposed MCP writes to a user's current task.
 //!
-//! This crate decides whether a proposed write is present in a task manifest.
-//! It does not execute writes, infer intent, inspect arguments, or replace an
-//! existing authorization policy.
+//! Exact matching remains the default and is fully offline. Opt-in semantic
+//! matching is available through an explicit classifier. It does not execute
+//! writes, inspect arguments, or replace an existing authorization policy.
 
 use serde::{Deserialize, Serialize};
+
+mod semantic;
+
+pub use semantic::{
+    CommandClassifierError, CommandSemanticClassifier, LexicalSemanticClassifier,
+    MINIMUM_SEMANTIC_CONFIDENCE, MatchBasis, SemanticAssessment, SemanticCheckResult,
+    SemanticClassification, SemanticClassifier, SemanticDenialReason, SemanticRelationship,
+    evaluate_semantic, evaluate_semantic_with_policy,
+};
 
 /// A task manifest containing only the writes explicitly approved for the task.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
