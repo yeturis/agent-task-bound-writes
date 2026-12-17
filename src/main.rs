@@ -1,5 +1,6 @@
+use std::ffi::{OsStr, OsString};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use task_bound_writes::{
@@ -23,8 +24,8 @@ Exit codes:
 ";
 
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.is_empty() || args == ["--help"] || args == ["help"] {
+    let args: Vec<OsString> = std::env::args_os().skip(1).collect();
+    if args.is_empty() || args == [OsStr::new("--help")] || args == [OsStr::new("help")] {
         print!("{HELP}");
         return ExitCode::SUCCESS;
     }
@@ -38,13 +39,15 @@ fn main() -> ExitCode {
     }
 }
 
-fn parse_semantic_args(args: &[String]) -> Result<(String, String, bool), &'static str> {
+fn parse_semantic_args(args: &[OsString]) -> Result<(PathBuf, PathBuf, bool), &'static str> {
     if args.len() == 7 {
         let semantic_index = args
             .iter()
-            .position(|argument| argument == "--semantic")
+            .position(|argument| argument == OsStr::new("--semantic"))
             .ok_or("unknown option")?;
-        if semantic_index != 5 || args.get(6).map(String::as_str) != Some("lexical") {
+        if semantic_index != 5
+            || args.get(6).map(OsString::as_os_str) != Some(OsStr::new("lexical"))
+        {
             return Err("--semantic must be followed by 'lexical'");
         }
         let (task, write) = parse_check_args(&args[..5])?;
@@ -55,8 +58,8 @@ fn parse_semantic_args(args: &[String]) -> Result<(String, String, bool), &'stat
     Ok((task, write, false))
 }
 
-fn parse_check_args(args: &[String]) -> Result<(String, String), &'static str> {
-    if args.first().map(String::as_str) != Some("check") {
+fn parse_check_args(args: &[OsString]) -> Result<(PathBuf, PathBuf), &'static str> {
+    if args.first().map(OsString::as_os_str) != Some(OsStr::new("check")) {
         return Err("expected the 'check' command");
     }
     if args.len() != 5 {
@@ -68,9 +71,13 @@ fn parse_check_args(args: &[String]) -> Result<(String, String), &'static str> {
     let mut index = 1;
     while index < args.len() {
         let value = args.get(index + 1).ok_or("missing option value")?;
-        match args[index].as_str() {
-            "--task" if task.is_none() => task = Some(value.clone()),
-            "--write" if write.is_none() => write = Some(value.clone()),
+        match args[index].as_os_str() {
+            option if option == OsStr::new("--task") && task.is_none() => {
+                task = Some(PathBuf::from(value));
+            }
+            option if option == OsStr::new("--write") && write.is_none() => {
+                write = Some(PathBuf::from(value));
+            }
             _ => return Err("unknown or duplicate option"),
         }
         index += 2;
@@ -82,12 +89,12 @@ fn parse_check_args(args: &[String]) -> Result<(String, String), &'static str> {
     ))
 }
 
-fn run_check(task_path: &str, write_path: &str, semantic: bool) -> ExitCode {
-    let manifest: TaskManifest = match read_json(Path::new(task_path)) {
+fn run_check(task_path: &Path, write_path: &Path, semantic: bool) -> ExitCode {
+    let manifest: TaskManifest = match read_json(task_path) {
         Ok(value) => value,
         Err(error) => return input_error("task manifest", &error),
     };
-    let proposal: ProposedWrite = match read_json(Path::new(write_path)) {
+    let proposal: ProposedWrite = match read_json(write_path) {
         Ok(value) => value,
         Err(error) => return input_error("write proposal", &error),
     };
@@ -130,16 +137,16 @@ mod tests {
 
     #[test]
     fn parses_check_arguments_in_any_order() {
-        let args = ["check", "--write", "proposal.json", "--task", "task.json"].map(str::to_owned);
+        let args = ["check", "--write", "proposal.json", "--task", "task.json"].map(Into::into);
         assert_eq!(
             parse_check_args(&args),
-            Ok(("task.json".to_owned(), "proposal.json".to_owned()))
+            Ok(("task.json".into(), "proposal.json".into()))
         );
     }
 
     #[test]
     fn rejects_duplicate_options() {
-        let args = ["check", "--task", "one.json", "--task", "two.json"].map(str::to_owned);
+        let args = ["check", "--task", "one.json", "--task", "two.json"].map(Into::into);
         assert!(parse_check_args(&args).is_err());
     }
 
@@ -154,7 +161,7 @@ mod tests {
             "--semantic",
             "lexical",
         ]
-        .map(str::to_owned);
+        .map(Into::into);
 
         assert_eq!(
             parse_semantic_args(&args),
@@ -173,8 +180,29 @@ mod tests {
             "--semantic",
             "model",
         ]
-        .map(str::to_owned);
+        .map(Into::into);
 
         assert!(parse_semantic_args(&args).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn preserves_non_utf8_file_names() {
+        use std::os::unix::ffi::OsStringExt;
+
+        let task = OsString::from_vec(b"task-\xff.json".to_vec());
+        let write = OsString::from_vec(b"write-\xfe.json".to_vec());
+        let args = vec![
+            "check".into(),
+            "--task".into(),
+            task.clone(),
+            "--write".into(),
+            write.clone(),
+        ];
+
+        assert_eq!(
+            parse_check_args(&args),
+            Ok((PathBuf::from(task), PathBuf::from(write)))
+        );
     }
 }
