@@ -1,5 +1,7 @@
 # Agent Task-Bound Writes
 
+Part of [Agent Kit](https://github.com/yeturis/agent-kit), a model-agnostic catalog of independent agent plugins and SDKs.
+
 Task-Bound Writes is a small Rust SDK and CLI for a narrow preflight question: is a proposed MCP write bound to the current user task?
 
 Exact matching is the deterministic default. Semantic matching is optional and must be selected explicitly. The crate is not a general policy engine: it does not authorize a caller, validate tool arguments, or execute a write.
