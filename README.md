@@ -6,6 +6,14 @@ Task-Bound Writes is a small Rust SDK and CLI for a narrow preflight question: i
 
 Exact matching is the deterministic default. Semantic matching is optional and must be selected explicitly. The crate is not a general policy engine: it does not authorize a caller, validate tool arguments, or execute a write.
 
+## Choose it when
+
+- A proposed MCP write must match the current task, server, tool, target, action, and intent before dispatch.
+- You want exact matching by default and an explicit, fail-closed semantic opt-in only when needed.
+- The host already owns authorization and validation. This check is an additional boundary, not a replacement for either.
+
+Start with `cargo run --locked -- check --task examples/task.json --write examples/allow.json`. The matching deny fixture exits with code 2. Pair it with [Agent Delegation](https://github.com/yeturis/agent-delegation) when the exact invocation also needs scoped approval.
+
 ## Contract
 
 For a default exact proposal to pass, all of these values must exactly match one manifest entry after JSON decoding:
